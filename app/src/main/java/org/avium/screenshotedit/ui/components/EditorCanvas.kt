@@ -17,21 +17,24 @@
 package org.avium.screenshotedit.ui.components
 
 import android.graphics.Bitmap
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -40,12 +43,17 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.FormatColorText
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.FloatingToolbarDefaults
+import androidx.compose.material3.HorizontalFloatingToolbar
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -96,6 +104,7 @@ private const val MaxViewportZoom = 5f
 private const val CropFocusFillFraction = 0.9f
 private const val MaxFocusedCropScale = 3f
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun EditorCanvas(
     modifier: Modifier = Modifier,
@@ -161,7 +170,7 @@ fun EditorCanvas(
                 focus = document.crop
             )
         }
-        val animationSpec = tween<Float>(durationMillis = 260, easing = FastOutSlowInEasing)
+        val animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
         val animatedScale by animateFloatAsState(targetMapping.scale, animationSpec = animationSpec, label = "cropFocusScale")
         val animatedLeft by animateFloatAsState(targetMapping.imageTopLeft.x, animationSpec = animationSpec, label = "cropFocusX")
         val animatedTop by animateFloatAsState(targetMapping.imageTopLeft.y, animationSpec = animationSpec, label = "cropFocusY")
@@ -214,7 +223,7 @@ fun EditorCanvas(
                 .width(targetWidth)
                 .height(targetHeight)
                 .clip(RoundedCornerShape(10.dp))
-                .background(Color(0xFFE7EAEE))
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                 .onSizeChanged { boxSize = it }
                 .pointerInput(cropMode, image.width, image.height) {
                     if (!cropMode) return@pointerInput
@@ -541,12 +550,14 @@ fun EditorCanvas(
                 if (selected != null) {
                     val selectedPoint = mapping.toScreen(selected.position)
                     val xOffset = with(density) { 56.dp.toPx() }
-                    val yOffset = with(density) { 56.dp.toPx() }
+                    val yOffset = with(density) { 74.dp.toPx() }
+                    val maxX = (boxSize.width - with(density) { 120.dp.toPx() }).coerceAtLeast(0f)
+                    val maxY = (boxSize.height - with(density) { 68.dp.toPx() }).coerceAtLeast(0f)
                     TextActionBar(
                         modifier = Modifier.offset {
                             IntOffset(
-                                x = (selectedPoint.x - xOffset).roundToInt(),
-                                y = (selectedPoint.y - mapping.strokeToScreen(selected.size) - yOffset).roundToInt()
+                                x = (selectedPoint.x - xOffset).coerceIn(0f, maxX).roundToInt(),
+                                y = (selectedPoint.y - mapping.strokeToScreen(selected.size) - yOffset).coerceIn(0f, maxY).roundToInt()
                             )
                         },
                         onEdit = { editingText = selected },
@@ -589,17 +600,42 @@ fun EditorCanvas(
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun TextActionBar(
     modifier: Modifier = Modifier,
     onEdit: () -> Unit,
     onDelete: () -> Unit
 ) {
-    Row(modifier = modifier) {
-        FilledTonalIconButton(onClick = onEdit) {
+    val buttonShapes = IconButtonDefaults.shapes(
+        shape = IconButtonDefaults.smallRoundShape,
+        pressedShape = IconButtonDefaults.smallPressedShape
+    )
+    HorizontalFloatingToolbar(
+        expanded = true,
+        modifier = modifier,
+        colors = FloatingToolbarDefaults.vibrantFloatingToolbarColors(),
+        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
+    ) {
+        FilledTonalIconButton(
+            onClick = onEdit,
+            shapes = buttonShapes,
+            colors = IconButtonDefaults.filledTonalIconButtonColors(
+                containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                contentColor = MaterialTheme.colorScheme.onSurface
+            )
+        ) {
             Icon(Icons.Rounded.Edit, contentDescription = stringResource(R.string.edit_text_title))
         }
-        FilledTonalIconButton(onClick = onDelete) {
+        Spacer(Modifier.width(4.dp))
+        FilledTonalIconButton(
+            onClick = onDelete,
+            shapes = buttonShapes,
+            colors = IconButtonDefaults.filledTonalIconButtonColors(
+                containerColor = MaterialTheme.colorScheme.errorContainer,
+                contentColor = MaterialTheme.colorScheme.onErrorContainer
+            )
+        ) {
             Icon(Icons.Rounded.Delete, contentDescription = stringResource(R.string.delete))
         }
     }
@@ -990,6 +1026,7 @@ private fun hitCropHandle(crop: Rect, point: Offset, tolerance: Float): DragHand
     return if (crop.contains(point)) DragHandle.Move else DragHandle.None
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun AddTextDialog(
     color: Color,
@@ -999,29 +1036,46 @@ private fun AddTextDialog(
     var value by rememberSaveable { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        shape = RoundedCornerShape(28.dp),
         icon = { Icon(Icons.Rounded.FormatColorText, contentDescription = null, tint = color) },
-        title = { Text(stringResource(R.string.add_text_title)) },
+        title = {
+            Text(
+                text = stringResource(R.string.add_text_title),
+                style = MaterialTheme.typography.headlineSmallEmphasized,
+            )
+        },
         text = {
             OutlinedTextField(
                 value = value,
                 onValueChange = { value = it },
                 singleLine = true,
-                label = { Text(stringResource(R.string.text_label)) }
+                shape = RoundedCornerShape(16.dp),
+                label = { Text(stringResource(R.string.text_label)) },
+                modifier = Modifier.fillMaxWidth(),
             )
         },
         confirmButton = {
-            Button(onClick = { if (value.isNotBlank()) onAdd(value.trim()) }) {
+            Button(
+                onClick = { if (value.isNotBlank()) onAdd(value.trim()) },
+                enabled = value.isNotBlank(),
+                shapes = ButtonDefaults.shapes(),
+            ) {
                 Text(stringResource(R.string.add))
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            OutlinedButton(
+                onClick = onDismiss,
+                shapes = ButtonDefaults.shapes(),
+            ) {
                 Text(stringResource(R.string.cancel))
             }
-        }
+        },
     )
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun EditTextDialog(
     mark: TextMark,
@@ -1032,26 +1086,59 @@ private fun EditTextDialog(
     var value by rememberSaveable(mark.id) { mutableStateOf(mark.text) }
     AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        shape = RoundedCornerShape(28.dp),
         icon = { Icon(Icons.Rounded.Edit, contentDescription = null, tint = mark.color) },
-        title = { Text(stringResource(R.string.edit_text_title)) },
-        text = {
-            OutlinedTextField(
-                value = value,
-                onValueChange = { value = it },
-                singleLine = true,
-                label = { Text(stringResource(R.string.text_label)) }
+        title = {
+            Text(
+                text = stringResource(R.string.edit_text_title),
+                style = MaterialTheme.typography.headlineSmallEmphasized,
             )
         },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                OutlinedTextField(
+                    value = value,
+                    onValueChange = { value = it },
+                    singleLine = true,
+                    shape = RoundedCornerShape(16.dp),
+                    label = { Text(stringResource(R.string.text_label)) },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Button(
+                    onClick = onDelete,
+                    shapes = ButtonDefaults.shapes(),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError,
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Icon(Icons.Rounded.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(stringResource(R.string.delete))
+                }
+            }
+        },
         confirmButton = {
-            Button(onClick = { if (value.isNotBlank()) onSave(value.trim()) }) {
+            Button(
+                onClick = { if (value.isNotBlank()) onSave(value.trim()) },
+                enabled = value.isNotBlank(),
+                shapes = ButtonDefaults.shapes(),
+            ) {
                 Text(stringResource(R.string.save))
             }
         },
         dismissButton = {
-            TextButton(onClick = onDelete) {
-                Icon(Icons.Rounded.Delete, contentDescription = null)
-                Text(stringResource(R.string.delete))
+            OutlinedButton(
+                onClick = onDismiss,
+                shapes = ButtonDefaults.shapes(),
+            ) {
+                Text(stringResource(R.string.cancel))
             }
-        }
+        },
     )
 }

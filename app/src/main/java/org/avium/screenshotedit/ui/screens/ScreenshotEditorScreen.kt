@@ -34,6 +34,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -44,10 +47,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -58,11 +61,10 @@ import org.avium.screenshotedit.model.LoadedImage
 import org.avium.screenshotedit.model.initialHistory
 import org.avium.screenshotedit.ui.components.EditorBottomBar
 import org.avium.screenshotedit.ui.components.EditorCanvas
-import org.avium.screenshotedit.ui.components.EditorColors
 import org.avium.screenshotedit.ui.components.EditorTopBar
-import org.avium.screenshotedit.ui.components.ErrorBanner
 import org.avium.screenshotedit.ui.components.ImportState
 import org.avium.screenshotedit.ui.components.LoadingState
+import org.avium.screenshotedit.ui.components.SavingOverlay
 import org.avium.screenshotedit.util.decodeBitmap
 import org.avium.screenshotedit.util.deleteImageUri
 import org.avium.screenshotedit.util.renderEditedBitmap
@@ -81,11 +83,13 @@ fun ScreenshotEditorScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
     var loaded by remember { mutableStateOf<LoadedImage?>(null) }
     var history by remember { mutableStateOf<EditorHistory?>(null) }
     var tool by rememberSaveable { mutableStateOf(EditorTool.Crop) }
     var selectedColor by remember { mutableStateOf(Color(0xFF00A7F7)) }
     var strokeWidth by rememberSaveable { mutableStateOf(16f) }
+    var selectedCropAspect by remember { mutableStateOf<Float?>(null) }
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var saving by remember { mutableStateOf(false) }
@@ -106,6 +110,7 @@ fun ScreenshotEditorScreen(
                 loaded = LoadedImage(bitmap, uri, canWrite)
                 history = bitmap.initialHistory()
                 tool = EditorTool.Crop
+                selectedCropAspect = null
             }.onFailure {
                 error = loadError
             }
@@ -139,6 +144,42 @@ fun ScreenshotEditorScreen(
         toast = null
     }
 
+    LaunchedEffect(error) {
+        val message = error ?: return@LaunchedEffect
+        snackbarHostState.showSnackbar(
+            message = message,
+            withDismissAction = true,
+            duration = SnackbarDuration.Short
+        )
+        error = null
+    }
+
+    fun applyCropAspect(ratio: Float?) {
+        val image = loaded?.bitmap ?: return
+        val current = history?.current ?: return
+        val width = image.width.toFloat()
+        val height = image.height.toFloat()
+        selectedCropAspect = ratio
+        val targetCrop = if (ratio == null || ratio <= 0f) {
+            Rect(0f, 0f, width, height)
+        } else {
+            val imageAspect = width / height
+            val cropW: Float
+            val cropH: Float
+            if (imageAspect >= ratio) {
+                cropH = height
+                cropW = height * ratio
+            } else {
+                cropW = width
+                cropH = width / ratio
+            }
+            val left = (width - cropW) / 2f
+            val top = (height - cropH) / 2f
+            Rect(left, top, left + cropW, top + cropH)
+        }
+        history = history?.push(current.copy(crop = targetCrop))
+    }
+
     fun saveResult(closeAfter: Boolean) {
         val image = loaded ?: return
         val document = history?.current ?: return
@@ -166,8 +207,15 @@ fun ScreenshotEditorScreen(
             }
             saving = false
             result.onSuccess {
-                toast = savedMessage
-                if (closeAfter) onDone()
+                if (closeAfter) {
+                    toast = savedMessage
+                    onDone()
+                } else {
+                    snackbarHostState.showSnackbar(
+                        message = savedMessage,
+                        duration = SnackbarDuration.Short
+                    )
+                }
             }.onFailure {
                 error = saveError
             }
@@ -245,16 +293,25 @@ fun ScreenshotEditorScreen(
 
     Scaffold(
         modifier = Modifier.fillMaxSize(),
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
         contentWindowInsets = WindowInsets(0),
+        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         topBar = {
             EditorTopBar(
                 canUndo = history?.undo?.isNotEmpty() == true,
                 canRedo = history?.redo?.isNotEmpty() == true,
                 saving = saving,
+                hasImage = loaded != null,
                 onClose = onClose,
                 onDelete = { deleteCurrentImage() },
-                onUndo = { history = history?.undo() },
-                onRedo = { history = history?.redo() },
+                onUndo = {
+                    selectedCropAspect = null
+                    history = history?.undo()
+                },
+                onRedo = {
+                    selectedCropAspect = null
+                    history = history?.redo()
+                },
                 onShare = { shareResult() },
                 onDone = { saveResult(closeAfter = true) }
             )
@@ -265,9 +322,11 @@ fun ScreenshotEditorScreen(
                     tool = tool,
                     color = selectedColor,
                     strokeWidth = strokeWidth,
+                    selectedCropAspect = selectedCropAspect,
                     onToolChange = { tool = it },
                     onColorChange = { selectedColor = it },
-                    onWidthChange = { strokeWidth = it }
+                    onWidthChange = { strokeWidth = it },
+                    onApplyCropAspect = { ratio -> applyCropAspect(ratio) }
                 )
             }
         }
@@ -275,7 +334,7 @@ fun ScreenshotEditorScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .background(MaterialTheme.colorScheme.surfaceContainerLowest)
+                .background(MaterialTheme.colorScheme.surfaceContainer)
                 .padding(padding)
         ) {
             Box(
@@ -293,7 +352,12 @@ fun ScreenshotEditorScreen(
                             tool = tool,
                             color = selectedColor,
                             strokeWidth = strokeWidth,
-                            onCommit = { history = history?.push(it) },
+                            onCommit = { committed ->
+                                if (committed.crop != history?.current?.crop) {
+                                    selectedCropAspect = null
+                                }
+                                history = history?.push(committed)
+                            },
                         )
                     }
                     loading -> LoadingState()
@@ -307,15 +371,7 @@ fun ScreenshotEditorScreen(
                     )
                 }
 
-                error?.let { message ->
-                    ErrorBanner(
-                        message = message,
-                        onDismiss = { error = null },
-                        modifier = Modifier
-                            .align(Alignment.TopCenter)
-                            .padding(16.dp)
-                    )
-                }
+                SavingOverlay(visible = saving)
             }
         }
     }
