@@ -245,6 +245,7 @@ fun ScreenshotEditorScreen(
 
     Scaffold(
         modifier = Modifier.fillMaxSize(),
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
         contentWindowInsets = WindowInsets(0),
         topBar = {
             EditorTopBar(
@@ -275,7 +276,7 @@ fun ScreenshotEditorScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .background(MaterialTheme.colorScheme.surfaceContainerLowest)
+                .background(MaterialTheme.colorScheme.surfaceContainer)
                 .padding(padding)
         ) {
             Box(

@@ -27,8 +27,8 @@ import org.avium.screenshotedit.ui.theme.ScreenshotEditTheme
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        super.onCreate(savedInstanceState)
         setContent {
             ScreenshotEditTheme {
                 ScreenshotEditorScreen(
