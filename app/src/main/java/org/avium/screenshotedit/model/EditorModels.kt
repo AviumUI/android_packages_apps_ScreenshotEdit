@@ -90,7 +90,12 @@ data class EditorHistory(
 ) {
     fun push(document: EditorDocument): EditorHistory {
         if (document == current) return this
-        return copy(current = document, undo = undo + current, redo = emptyList())
+        val nextUndo = (undo + current).takeLast(MAX_UNDO_HISTORY)
+        return copy(current = document, undo = nextUndo, redo = emptyList())
+    }
+
+    companion object {
+        private const val MAX_UNDO_HISTORY = 50
     }
 
     fun undo(): EditorHistory {

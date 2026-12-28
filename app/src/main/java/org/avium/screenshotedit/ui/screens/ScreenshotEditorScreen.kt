@@ -73,6 +73,18 @@ import org.avium.screenshotedit.util.writePngToUri
 import java.io.File
 import java.io.FileOutputStream
 
+private fun pruneSharedEditCache(cacheDir: File) {
+    val existing = cacheDir.listFiles { file ->
+        file.isFile && file.name.startsWith("shared_edit_") && file.name.endsWith(".png")
+    } ?: return
+    val cutoffMs = System.currentTimeMillis() - 10 * 60 * 1000L
+    existing.sortedByDescending { it.lastModified() }.forEachIndexed { index, file ->
+        if (index >= 2 || file.lastModified() < cutoffMs) {
+            runCatching { file.delete() }
+        }
+    }
+}
+
 @Composable
 fun ScreenshotEditorScreen(
     initialUri: Uri?,
@@ -188,21 +200,25 @@ fun ScreenshotEditorScreen(
             val result = runCatching {
                 withContext(Dispatchers.IO) {
                     val output = renderEditedBitmap(image.bitmap, document)
-                    val uri = image.sourceUri
-                    val savedUri = if (uri != null && image.canWriteSource) {
-                        runCatching {
-                            writePngToUri(context, output, uri)
-                            uri
-                        }.getOrElse {
+                    try {
+                        val uri = image.sourceUri
+                        val savedUri = if (uri != null && image.canWriteSource) {
+                            runCatching {
+                                writePngToUri(context, output, uri)
+                                uri
+                            }.getOrElse {
+                                savePngToMediaStore(context, output)
+                            }
+                        } else {
                             savePngToMediaStore(context, output)
                         }
-                    } else {
-                        savePngToMediaStore(context, output)
+                        if (uri != null && image.canWriteSource && uri != savedUri) {
+                            runCatching { deleteImageUri(context, uri) }
+                        }
+                        savedUri
+                    } finally {
+                        output.recycle()
                     }
-                    if (uri != null && uri != savedUri) {
-                        deleteImageUri(context, uri)
-                    }
-                    savedUri
                 }
             }
             saving = false
@@ -229,12 +245,20 @@ fun ScreenshotEditorScreen(
         scope.launch {
             val result = runCatching {
                 withContext(Dispatchers.IO) {
+                    pruneSharedEditCache(context.cacheDir)
                     val output = renderEditedBitmap(image.bitmap, document)
                     val file = File(context.cacheDir, "shared_edit_${System.currentTimeMillis()}.png")
-                    FileOutputStream(file).use { outputStream ->
-                        if (!output.compress(Bitmap.CompressFormat.PNG, 100, outputStream)) {
-                            error("Cannot write share image")
+                    try {
+                        FileOutputStream(file).use { outputStream ->
+                            if (!output.compress(Bitmap.CompressFormat.PNG, 100, outputStream)) {
+                                error("Cannot write share image")
+                            }
                         }
+                    } catch (t: Throwable) {
+                        file.delete()
+                        throw t
+                    } finally {
+                        output.recycle()
                     }
                     androidx.core.content.FileProvider.getUriForFile(
                         context,
