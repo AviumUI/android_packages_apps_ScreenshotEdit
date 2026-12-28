@@ -398,8 +398,9 @@ fun EditorCanvas(
                                 }
                                 val zoomChange = (currentDistance / previousDistance).takeIf { it.isFinite() } ?: 1f
                                 if (textTransformId >= 0L && previousAngle != null) {
-                                    val transformed = latestDocument.copy(
-                                        texts = latestDocument.texts.map { mark ->
+                                    val baseDoc = draftDocument ?: latestDocument
+                                    draftDocument = baseDoc.copy(
+                                        texts = baseDoc.texts.map { mark ->
                                             if (mark.id == textTransformId) {
                                                 mark.copy(
                                                     size = (mark.size * zoomChange).coerceIn(18f, 180f),
@@ -410,7 +411,6 @@ fun EditorCanvas(
                                             }
                                         }
                                     )
-                                    onCommit(transformed)
                                     pressed.forEach { it.consume() }
                                     continue
                                 }
@@ -455,12 +455,12 @@ fun EditorCanvas(
                                             activeMosaic = if (activeMosaic.isEmpty()) listOf(imagePoint) else activeMosaic + imagePoint
                                         }
                                         EditorTool.Text -> if (movingTextId >= 0) {
-                                            val moved = latestDocument.copy(
-                                                texts = latestDocument.texts.map {
+                                            val baseDoc = draftDocument ?: latestDocument
+                                            draftDocument = baseDoc.copy(
+                                                texts = baseDoc.texts.map {
                                                     if (it.id == movingTextId) it.copy(position = it.position + imageDelta) else it
                                                 }
                                             )
-                                            onCommit(moved)
                                         }
                                         EditorTool.Crop -> Unit
                                     }
@@ -473,6 +473,12 @@ fun EditorCanvas(
                             interactionBlocked = false
                         }
                         if (interactionBlocked) {
+                            draftDocument?.let { pending ->
+                                if (pending != latestDocument) {
+                                    onCommit(pending)
+                                }
+                            }
+                            draftDocument = null
                             activeStroke = emptyList()
                             activeMosaic = emptyList()
                             movingTextId = -1L
@@ -505,6 +511,11 @@ fun EditorCanvas(
                                 activeMosaic = emptyList()
                             }
                             EditorTool.Text -> {
+                                draftDocument?.let { pending ->
+                                    if (pending != latestDocument) {
+                                        onCommit(pending)
+                                    }
+                                }
                                 movingTextId = -1L
                                 draftDocument = null
                             }
@@ -716,9 +727,17 @@ private class ImageMapping(
     }
 
     fun screenRectToImage(rect: Rect): Rect {
-        val topLeft = toImage(rect.topLeft) ?: Offset.Zero
-        val bottomRight = toImage(rect.bottomRight) ?: Offset(imageWidth, imageHeight)
-        return Rect(topLeft, bottomRight)
+        if (scale <= 0f) return Rect(0f, 0f, imageWidth, imageHeight)
+        val rawLeft = ((rect.left - imageTopLeft.x) / scale).coerceIn(0f, imageWidth)
+        val rawTop = ((rect.top - imageTopLeft.y) / scale).coerceIn(0f, imageHeight)
+        val rawRight = ((rect.right - imageTopLeft.x) / scale).coerceIn(0f, imageWidth)
+        val rawBottom = ((rect.bottom - imageTopLeft.y) / scale).coerceIn(0f, imageHeight)
+        return Rect(
+            left = kotlin.math.min(rawLeft, rawRight),
+            top = kotlin.math.min(rawTop, rawBottom),
+            right = kotlin.math.max(rawLeft, rawRight),
+            bottom = kotlin.math.max(rawTop, rawBottom)
+        )
     }
 
     fun copyWith(scale: Float, imageTopLeft: Offset): ImageMapping {

@@ -45,8 +45,16 @@ import kotlin.math.sqrt
 fun decodeBitmap(context: Context, uri: Uri): Bitmap {
     context.contentResolver.openInputStream(uri).use { input ->
         val decoded = BitmapFactory.decodeStream(input)
-        return decoded?.copy(Bitmap.Config.ARGB_8888, false)
             ?: throw IOException("Cannot decode image")
+        if (decoded.config == Bitmap.Config.ARGB_8888 && !decoded.isMutable) {
+            return decoded
+        }
+        return try {
+            decoded.copy(Bitmap.Config.ARGB_8888, false)
+                ?: throw IOException("Cannot copy decoded image")
+        } finally {
+            decoded.recycle()
+        }
     }
 }
 
